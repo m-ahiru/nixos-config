@@ -24,13 +24,35 @@ uniform float uOpacity;
 uniform float uGlow;     // glow strength (0 = none)
 uniform float uHot;      // push the core towards white
 uniform int   uAdditive;
+// blend = auto: the screen under the trail (copied right before drawing, mipmapped), so every
+// pixel can pick glow (dark background) or a darker shade of the color (bright background)
+uniform int       uAdaptive;
+uniform sampler2D uBg;
+uniform vec4      uBgRect; // framebuffer px of the copy's origin, 1 / texture size
+uniform vec2      uBgMax;  // last usable uv
+uniform float     uBgLod;  // mip level: average over a few px so text and edges don't speckle
+uniform float     uDarkL;  // luminance of the trail on bright backgrounds
 
 in vec2 vUV; // monitor px
 
 out vec4 fragColor;
 
+float luma(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// the same hue, saturated and brought down to luminance l: matugen's pastels would turn grey
+// if they were only darkened
+vec3 deepShade(vec3 c, float l) {
+    float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+    vec3  hue = mx - mn > 1e-3 ? (c - mn) / (mx - mn) : vec3(1.0); // hue at full saturation, max = 1
+    vec3  s   = mix(vec3(1.0), hue, mx - mn > 1e-3 ? 0.8 : 0.0);  // 80 % saturation
+    return s * (l / max(luma(s), 0.02));
+}
+
 void main() {
     vec4 best = vec4(0.0);
+    vec4 over = vec4(0.0); // auto: the same trail with normal blending, for bright backgrounds
 
     for (int i = 0; i < MAX_POINTS - 1; ++i) {
         if (i >= uCount - 1)
@@ -64,10 +86,31 @@ void main() {
         col      = mix(col, vec3(1.0), core * uHot * life);
 
         best = max(best, vec4(col * a, a));
+        if (uAdaptive == 1) {
+            // on light backgrounds a wide dark halo looks like a smudge: keep it tighter
+            float ao = clamp(core + halo * 0.6 * (1.0 - core), 0.0, 1.0) * pow(life, 1.15) * uOpacity;
+            over     = max(over, vec4(col * ao, ao));
+        }
     }
 
-    if (best.a <= 0.0)
+    if (best.a <= 0.0 && over.a <= 0.0)
         discard;
+
+    if (uAdaptive == 1) {
+        vec2  uv  = clamp((gl_FragCoord.xy - uBgRect.xy) * uBgRect.zw, vec2(0.0), uBgMax);
+        float bgL = luma(textureLod(uBg, uv, uBgLod).rgb);
+        // 0 dark .. 1 bright background. Both looks still read on mid tones, so switch in the middle
+        // and quickly: half glow + half dark would cancel out
+        float w   = smoothstep(0.47, 0.55, bgL);
+
+        vec3  c    = over.a > 0.0 ? over.rgb / over.a : vec3(0.0);
+        vec3  dark = deepShade(c, uDarkL);
+        float ao   = over.a * w;
+
+        // premultiplied over: glow adds on dark parts, the dark trail covers bright parts
+        fragColor = vec4(best.rgb * (1.0 - w) + dark * ao, ao);
+        return;
+    }
 
     // premultiplied; additive keeps the framebuffer alpha untouched
     fragColor = uAdditive == 1 ? vec4(best.rgb, 0.0) : vec4(best.rgb, min(best.a, 1.0));
@@ -203,6 +246,8 @@ void cursorShape(vec2 p, out float dA, out float dB, out float dC) {
     } else if (uStyle == 15) { // small dot
         dA = sdCircle(p, R * 0.5);
         dB = dA + max(T * 0.5, 1.0);
+    } else if (uStyle >= 16) { // gem styles: a flat disc, the look is all color (gemColor)
+        dA = sdCircle(p, R);
     } else {                  // 0: classic osu! circle
         dA = sdCircle(p, R);
         dB = dA + T;
@@ -226,10 +271,101 @@ uniform float uGlowSize;    // glow reach in px
 uniform float uOutline;     // dark edge opacity
 uniform float uShadow;      // soft dark halo behind everything (contrast on light backgrounds)
 uniform float uShadowSize;  // its reach in px
+// cursor_gradient: uColor → uColor2 across the shape, like the trail's head → tail
+uniform int   uGradMode;    // 0 off, 1 radial, 2 linear, 3 motion
+uniform vec3  uColor2;      // gradient end; the gem styles' second color
+uniform vec2  uGradDir;     // linear: towards uColor2; motion: towards the trail (backwards)
+uniform float uMotion;      // motion: 0 standing still (radial) .. 1 moving
 
 in vec2 vUV;
 
 out vec4 fragColor;
+
+// ── gem styles (16+): flat disc, colors that glow from inside like a gemstone ──
+float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float gNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(gHash(i), gHash(i + vec2(1, 0)), f.x), mix(gHash(i + vec2(0, 1)), gHash(i + vec2(1, 1)), f.x), f.y);
+}
+float gFbm(vec2 p) {
+    float a = 0.5, s = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        s += a * gNoise(p);
+        p *= 2.03;
+        a *= 0.5;
+    }
+    return s;
+}
+vec3 gSat(vec3 c, float k) { return clamp(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, k), 0.0, 1.0); }
+vec3 gScreen(vec3 a, vec3 b) { return 1.0 - (1.0 - a) * (1.0 - b); }
+vec3 gHue(vec3 c, float a) { // rotate the hue a little (YIQ), stays close to the wallpaper's colors
+    const mat3 toY = mat3(0.299, 0.596, 0.211, 0.587, -0.274, -0.523, 0.114, -0.322, 0.312);
+    const mat3 toR = mat3(1.0, 1.0, 1.0, 0.956, -0.272, -1.106, 0.621, -0.647, 1.703);
+    vec3  y = toY * c;
+    float h = atan(y.z, y.y) + a, ch = length(y.yz);
+    return clamp(toR * vec3(y.x, ch * cos(h), ch * sin(h)), 0.0, 1.0);
+}
+// matugen's colors range from pale pastel to deep; the gems only take the hue and set their own
+// saturation and brightness (those of #b490fc / #f3a6d8), so every palette looks as intended
+vec3 gNorm(vec3 c) {
+    float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn;
+    if (d < 0.02)
+        return vec3(mx); // grey stays grey
+    float h = mx == c.r ? mod((c.g - c.b) / d, 6.0) : mx == c.g ? (c.b - c.r) / d + 2.0 : (c.r - c.g) / d + 4.0;
+    vec3  k = clamp(abs(mod(h + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); // hue at full saturation
+    return 0.97 * mix(vec3(1.0), k, 0.42);
+}
+
+vec3 gemColor(vec2 p) {
+    vec2  q   = vec2(p.x, -p.y) / uRadius;
+    float t   = clamp(length(q), 0.0, 1.0);
+    float ang = atan(q.y, q.x);
+    vec3  B1 = gNorm(uColor), B2 = gNorm(uColor2);
+    vec3  A1 = gSat(B1, 1.9) * 0.92, A2 = gSat(B2, 1.9) * 0.95;
+    vec3  A3 = gSat(gHue(mix(B1, B2, 0.5), 0.35), 1.8);
+    float cw = smoothstep(0.0, 0.55, t); // the hue sweep fades into a soft middle (no pinch point)
+    vec3  conic  = mix(mix(A1, A2, 0.5), mix(A1, A2, 0.5 + 0.5 * sin(ang + 0.8)), cw);
+    float swa    = ang + t * 2.0;
+    vec3  swirl  = mix(mix(A1, A2, 0.5), mix(A1, A2, 0.5 + 0.5 * sin(swa + 0.8)), cw);
+    vec2  sq     = q - vec2(-0.25, -0.2);
+    float sheen  = exp(-dot(sq, sq) * 2.4);
+    vec3  col;
+    if (uStyle == 16) {        // light pool
+        col = mix(gScreen(conic, vec3(0.35)), conic, smoothstep(0.0, 0.8, t));
+    } else if (uStyle == 17) { // moonstone
+        col = gScreen(conic, mix(vec3(1.0), A3, 0.35) * sheen * 0.45);
+        col = gScreen(col, A3 * gFbm(q * 2.6 + 3.0) * 0.3);
+    } else if (uStyle == 18) { // pool + sheen
+        col = mix(gScreen(conic, vec3(0.3)), conic, smoothstep(0.0, 0.8, t));
+        col = gScreen(col, mix(vec3(1.0), A3, 0.4) * sheen * 0.35);
+    } else if (uStyle == 19) { // soft swirl
+        col = mix(gScreen(swirl, vec3(0.3)), swirl, smoothstep(0.0, 0.8, t));
+        col = gScreen(col, A3 * (0.5 + 0.5 * sin(swa * 2.0 + 2.0)) * cw * 0.3);
+    } else if (uStyle == 20) { // double conic
+        vec3 conicB = mix(mix(A3, A1, 0.5), mix(A3, A1, 0.5 + 0.5 * sin(-ang * 2.0 + t * 4.0)), cw);
+        col         = gScreen(conic * 0.9, conicB * 0.45);
+        col         = mix(gScreen(col, vec3(0.25)), col, smoothstep(0.0, 0.8, t));
+    } else if (uStyle == 21) { // moon swirl
+        col = gScreen(swirl, mix(vec3(1.0), A3, 0.35) * sheen * 0.4);
+        col = gScreen(col, A3 * gFbm(q * 2.2 + vec2(-q.y, q.x) * t * 1.5 + 3.0) * 0.3);
+    } else {                   // 22 drifting light
+        vec2  s1q = q - vec2(-0.35, -0.3), s2q = q - vec2(0.4, 0.35);
+        float s1 = exp(-dot(s1q, s1q) * 3.0), s2 = exp(-dot(s2q, s2q) * 3.5);
+        col = gScreen(conic, mix(A2, vec3(1.0), 0.5) * s1 * 0.45);
+        col = gScreen(col, mix(A3, vec3(1.0), 0.4) * s2 * 0.4);
+    }
+    return col * mix(1.0, 0.66, smoothstep(0.55, 1.0, t)); // deeper towards the edge
+}
+
+vec3 gradColor(vec2 p) {
+    if (uGradMode == 0)
+        return uColor;
+    float tr = clamp(length(p) / uRadius, 0.0, 1.0);
+    float tl = clamp(dot(p, uGradDir) / (2.0 * uRadius) + 0.5, 0.0, 1.0);
+    float t  = uGradMode == 1 ? tr : (uGradMode == 2 ? tl : mix(tr, tl, uMotion));
+    return mix(uColor, uColor2, smoothstep(0.0, 1.0, t));
+}
 
 // premultiplied "over"
 void over(inout vec4 dst, vec3 col, float a) {
@@ -256,23 +392,24 @@ void main() {
         over(c, vec3(0.0), clamp(exp(-s * s * 2.0) * edge * uShadow, 0.0, 1.0));
     }
 
-    // glow around the shape
+    // glow around the shape, in the color of the nearest part of it
+    vec3 col = uStyle >= 16 ? mix(gNorm(uColor), gNorm(uColor2), 0.5) : gradColor(p);
     if (uGlow > 0.0 && uGlowSize > 0.0) {
         float g = max(d, 0.0) / uGlowSize;
-        over(c, uColor, clamp(exp(-g * g * 2.5) * edge * uGlow * 0.75, 0.0, 1.0));
+        over(c, col, clamp(exp(-g * g * 2.5) * edge * uGlow * 0.75, 0.0, 1.0));
     }
 
     // optional dark edge so it stays readable on white
     if (uOutline > 0.0)
         over(c, vec3(0.0), (1.0 - smoothstep(0.0, 1.4, abs(d - 0.7) - 0.3)) * uOutline);
 
-    vec3 colA = uColor;
+    vec3 colA = uStyle >= 16 ? gemColor(p) : col;
     if (uStyle == 9)
-        colA = mix(uCenterColor, uColor, smoothstep(uRadius * 0.1, uRadius, length(p)));
+        colA = mix(uCenterColor, col, smoothstep(uRadius * 0.1, uRadius, length(p)));
 
     over(c, colA, fill(dA));
     over(c, uCenterColor, fill(dB));
-    over(c, uColor, fill(dC));
+    over(c, col, fill(dC));
 
     fragColor = c;
 }

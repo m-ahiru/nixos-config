@@ -10,7 +10,7 @@
 inline HANDLE PHANDLE = nullptr;
 
 // number of cursor_style shapes (CURSORSHAPE_LIB in Shaders.hpp)
-inline constexpr int CURSOR_STYLE_COUNT = 16;
+inline constexpr int CURSOR_STYLE_COUNT = 23;
 
 // upper bound of plugin.cursortrail.petals_count (MAX_PETALS in the petal shader)
 inline constexpr int MAX_PETALS = 64;
@@ -58,6 +58,9 @@ struct SCursorTrailConfig {
     SP<Config::Values::CFloatValue>  cursorClickScale;   // expand factor while a button is held
     SP<Config::Values::CColorValue>  cursorColor;        // ring / glow color
     SP<Config::Values::CColorValue>  cursorCenterColor;  // filled center
+    SP<Config::Values::CStringValue> cursorGradient;     // "off" | "radial" | "linear" | "motion"
+    SP<Config::Values::CColorValue>  cursorGradientColor; // second color of that gradient
+    SP<Config::Values::CFloatValue>  cursorGradientAngle; // linear: direction in degrees (CSS style)
 
     // sakura petals falling over the wallpaper, under windows and bars (Petals.cpp)
     SP<Config::Values::CBoolValue>   petals;             // on / off

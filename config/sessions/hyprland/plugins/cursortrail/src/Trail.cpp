@@ -73,8 +73,8 @@ static constexpr int    CTRL_SMOOTH_PASSES   = 2;   // [1 2 1]/4 passes over int
 
 
 // uniform slots
-enum : uint8_t { TU_PROJ = 0, TU_FULLSIZE, TU_PTS, TU_COUNT, TU_HEAD, TU_TAIL, TU_OPACITY, TU_GLOW, TU_CORER, TU_HOT, TU_ADDITIVE };
-enum : uint8_t { CU_PROJ = 0, CU_FULLSIZE, CU_COLOR, CU_CENTERCOLOR, CU_OUTER, CU_RADIUS, CU_RING, CU_GLOW, CU_GLOWSIZE, CU_OUTLINE, CU_SHADOW, CU_SHADOWSIZE, CU_STYLE };
+enum : uint8_t { TU_PROJ = 0, TU_FULLSIZE, TU_PTS, TU_COUNT, TU_HEAD, TU_TAIL, TU_OPACITY, TU_GLOW, TU_CORER, TU_HOT, TU_ADDITIVE, TU_ADAPTIVE, TU_BG, TU_BGRECT, TU_BGMAX, TU_BGLOD, TU_DARKL };
+enum : uint8_t { CU_PROJ = 0, CU_FULLSIZE, CU_COLOR, CU_CENTERCOLOR, CU_OUTER, CU_RADIUS, CU_RING, CU_GLOW, CU_GLOWSIZE, CU_OUTLINE, CU_SHADOW, CU_SHADOWSIZE, CU_STYLE, CU_GRADMODE, CU_COLOR2, CU_GRADDIR, CU_MOTION };
 enum : uint8_t { XU_PROJ = 0, XU_FULLSIZE, XU_OUTER, XU_RADIUS, XU_CONTRAST, XU_RING, XU_STYLE };
 enum : uint8_t { IU_PROJ = 0, IU_FULLSIZE, IU_COLOR, IU_CENTERCOLOR, IU_OUTER, IU_BAR, IU_SERIF, IU_RING, IU_GLOW, IU_GLOWSIZE, IU_SHADOW, IU_SHADOWSIZE, IU_OUTLINE };
 
@@ -975,9 +975,9 @@ bool CCursorTrail::ensureGL() {
         return false;
     }
 
-    for (const char* name : {"uProj", "uFullSize", "uPts", "uCount", "uHeadColor", "uTailColor", "uOpacity", "uGlow", "uCoreR", "uHot", "uAdditive"})
+    for (const char* name : {"uProj", "uFullSize", "uPts", "uCount", "uHeadColor", "uTailColor", "uOpacity", "uGlow", "uCoreR", "uHot", "uAdditive", "uAdaptive", "uBg", "uBgRect", "uBgMax", "uBgLod", "uDarkL"})
         m_trailProg.loc.push_back(glGetUniformLocation(m_trailProg.id, name));
-    for (const char* name : {"uProj", "uFullSize", "uColor", "uCenterColor", "uOuter", "uRadius", "uRing", "uGlow", "uGlowSize", "uOutline", "uShadow", "uShadowSize", "uStyle"})
+    for (const char* name : {"uProj", "uFullSize", "uColor", "uCenterColor", "uOuter", "uRadius", "uRing", "uGlow", "uGlowSize", "uOutline", "uShadow", "uShadowSize", "uStyle", "uGradMode", "uColor2", "uGradDir", "uMotion"})
         m_circleProg.loc.push_back(glGetUniformLocation(m_circleProg.id, name));
     for (const char* name : {"uProj", "uFullSize", "uOuter", "uRadius", "uContrast", "uRing", "uStyle"})
         m_contrastProg.loc.push_back(glGetUniformLocation(m_contrastProg.id, name));
@@ -1028,6 +1028,13 @@ void CCursorTrail::destroyGL() {
     if (m_copyProg)
         glDeleteProgram(m_copyProg);
     m_readFbo = m_readTex = m_copyProg = 0;
+    if (m_bgFbo)
+        glDeleteFramebuffers(1, &m_bgFbo);
+    if (m_bgTex)
+        glDeleteTextures(1, &m_bgTex);
+    m_bgFbo = m_bgTex = 0;
+    m_bgW = m_bgH = 0;
+    m_bgFormat    = 0;
     m_readTexSize = {};
     m_analyzedTex = nullptr;
     m_vbo = m_vao  = 0;
@@ -1139,7 +1146,12 @@ void CCursorTrail::drawTrail(CTRenderCtx& ctx, PHLMONITOR monitor) {
 
     const auto    head     = toRenderRGB(ctx, g_config.color->value(), true);
     const auto    tail     = g_config.gradient->value() ? toRenderRGB(ctx, g_config.tailColor->value(), true) : head;
+    const bool    adaptive = g_config.blend->value() == "auto";
     const bool    additive = g_config.blend->value() != "normal";
+
+    // blend = auto: grab what's under the trail first (bound to unit 7 for the draw)
+    float bgRect[4] = {0, 0, 1, 1}, bgMax[2] = {0, 0};
+    const bool haveBg = adaptive && grabBackground(ctx, monitor, fx1, fy1, fx2, fy2, bgRect, bgMax);
 
     SGLStateGuard guard;
     glUseProgram(m_trailProg.id);
@@ -1152,14 +1164,127 @@ void CCursorTrail::drawTrail(CTRenderCtx& ctx, PHLMONITOR monitor) {
     glUniform1fv(m_trailProg[TU_CORER], n, m_coreScratch.data());
     glUniform1f(m_trailProg[TU_HOT], std::clamp(fval(g_config.hotCore), 0.F, 1.F));
     glUniform1i(m_trailProg[TU_ADDITIVE], additive ? 1 : 0);
+    glUniform1i(m_trailProg[TU_ADAPTIVE], haveBg ? 1 : 0);
+    GLint prevUnit = 0;
+    if (haveBg) {
+        glUniform1i(m_trailProg[TU_BG], 7);
+        glUniform4f(m_trailProg[TU_BGRECT], bgRect[0], bgRect[1], bgRect[2], bgRect[3]);
+        glUniform2f(m_trailProg[TU_BGMAX], bgMax[0], bgMax[1]);
+        glUniform1f(m_trailProg[TU_BGLOD], sc<float>(3.0 + std::log2(std::max(1.0, scale))));
+        glUniform1f(m_trailProg[TU_DARKL], 0.16F);
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &prevUnit);
+        glActiveTexture(GL_TEXTURE7);
+        glBindTexture(GL_TEXTURE_2D, m_bgTex);
+    }
 
     g_pHyprOpenGL->blend(true);
-    if (additive)
+    if (haveBg)
+        glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE); // glow adds, dark part covers; alpha untouched
+    else if (additive)
         glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE); // light adds up, framebuffer alpha untouched
     else
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // premultiplied over
 
     uploadAndDraw(ctx, monitor, m_trailProg, GL_TRIANGLE_STRIP);
+
+    if (haveBg) {
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(sc<GLenum>(prevUnit));
+    }
+}
+
+// blend = auto: copies the framebuffer under the trail's quad (monitor px x1..x2, y1..y2) into
+// m_bgTex and builds its mipmaps. rect = copy origin in framebuffer px and 1 / texture size,
+// maxUV = last texel of the copy. Any GL error turns the feature off for good (plain additive).
+bool CCursorTrail::grabBackground(CTRenderCtx& ctx, PHLMONITOR monitor, float x1, float y1, float x2, float y2, float rect[4], float maxUV[2]) {
+    if (m_bgFailed)
+        return false;
+
+    // the quad's corners in framebuffer px, through the same projection the draw uses
+    auto&  renderData = CTCompat::renderData(ctx);
+    CBox   fullBox    = {0, 0, monitor->m_transformedSize.x, monitor->m_transformedSize.y};
+    renderData.renderModif.applyToBox(fullBox);
+    const auto m = CTCompat::projectBox(ctx, fullBox).getMatrix();
+    GLint      vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    double fx0 = INFINITY, fy0 = INFINITY, fx1 = -INFINITY, fy1 = -INFINITY;
+    for (const auto& [px, py] : {std::pair{x1, y1}, {x2, y1}, {x1, y2}, {x2, y2}}) {
+        const double u = px / fullBox.w, v = py / fullBox.h;
+        const double nx = m[0] * u + m[1] * v + m[2], ny = m[3] * u + m[4] * v + m[5];
+        const double fx = vp[0] + (nx * 0.5 + 0.5) * vp[2], fy = vp[1] + (ny * 0.5 + 0.5) * vp[3];
+        fx0 = std::min(fx0, fx), fy0 = std::min(fy0, fy), fx1 = std::max(fx1, fx), fy1 = std::max(fy1, fy);
+    }
+    // some room around it so the averaged edge texels are real screen content
+    const int X0 = std::max<int>(vp[0], sc<int>(std::floor(fx0)) - 16), Y0 = std::max<int>(vp[1], sc<int>(std::floor(fy0)) - 16);
+    const int X1 = std::min<int>(vp[0] + vp[2], sc<int>(std::ceil(fx1)) + 16), Y1 = std::min<int>(vp[1] + vp[3], sc<int>(std::ceil(fy1)) + 16);
+    const int W = X1 - X0, H = Y1 - Y0;
+    if (W <= 0 || H <= 0)
+        return false;
+
+    while (glGetError() != GL_NO_ERROR) {
+    }
+
+    GLint drawFb = 0, readFb = 0, prevTex = 0, prevUnit = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFb);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFb);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prevUnit);
+    const GLboolean scissorOn = glIsEnabled(GL_SCISSOR_TEST);
+
+    // float framebuffers (HDR) need a float copy, everything else fits RGBA8
+    GLint type = GL_UNSIGNED_NORMALIZED;
+    if (drawFb != 0)
+        glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE, &type);
+    const GLenum format = type == GL_FLOAT ? GL_RGBA16F : GL_RGBA8;
+
+    glActiveTexture(GL_TEXTURE7);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTex);
+    if (!m_bgTex) {
+        glGenTextures(1, &m_bgTex);
+        glGenFramebuffers(1, &m_bgFbo);
+    }
+    glBindTexture(GL_TEXTURE_2D, m_bgTex);
+    if (W > m_bgW || H > m_bgH || format != m_bgFormat) {
+        // grow in steps so a moving trail doesn't reallocate every frame
+        m_bgW      = std::max(m_bgW, (W + 127) / 128 * 128);
+        m_bgH      = std::max(m_bgH, (H + 127) / 128 * 128);
+        m_bgFormat = format;
+        glTexImage2D(GL_TEXTURE_2D, 0, sc<GLint>(format), m_bgW, m_bgH, 0, GL_RGBA, format == GL_RGBA16F ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_bgFbo);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_bgTex, 0);
+    const bool complete = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (complete) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, drawFb);
+        glDisable(GL_SCISSOR_TEST);
+        glBlitFramebuffer(X0, Y0, X1, Y1, 0, 0, W, H, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        if (scissorOn)
+            glEnable(GL_SCISSOR_TEST);
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, readFb);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFb);
+    if (complete)
+        glGenerateMipmap(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, prevTex);
+    glActiveTexture(sc<GLenum>(prevUnit));
+
+    if (!complete || glGetError() != GL_NO_ERROR) {
+        m_bgFailed = true;
+        HyprlandAPI::addNotification(PHANDLE, "[cursortrail] blend = auto: can't read the screen here, falling back to additive", CHyprColor{1.0, 0.8, 0.2, 1.0}, 8000);
+        return false;
+    }
+
+    rect[0]  = sc<float>(X0);
+    rect[1]  = sc<float>(Y0);
+    rect[2]  = 1.F / sc<float>(m_bgW);
+    rect[3]  = 1.F / sc<float>(m_bgH);
+    maxUV[0] = (sc<float>(W) - 0.5F) / sc<float>(m_bgW);
+    maxUV[1] = (sc<float>(H) - 0.5F) / sc<float>(m_bgH);
+    return true;
 }
 
 void CCursorTrail::drawCursor(CTRenderCtx& ctx, PHLMONITOR monitor) {
@@ -1180,7 +1305,9 @@ void CCursorTrail::drawCursor(CTRenderCtx& ctx, PHLMONITOR monitor) {
 
     m_vertexScratch = {{x - h, y - h, -1.F, -1.F}, {x + h, y - h, 1.F, -1.F}, {x - h, y + h, -1.F, 1.F}, {x + h, y + h, 1.F, 1.F}};
 
-    const auto    ringCol   = toRenderRGB(ctx, g_config.cursorColor->value(), true);
+    // the gem styles saturate their colors themselves; color_boost on top would overdo it
+    const bool    gem       = style >= 16;
+    const auto    ringCol   = toRenderRGB(ctx, g_config.cursorColor->value(), !gem);
     const auto    centerCol = toRenderRGB(ctx, g_config.cursorCenterColor->value());
 
     SGLStateGuard guard;
@@ -1196,6 +1323,42 @@ void CCursorTrail::drawCursor(CTRenderCtx& ctx, PHLMONITOR monitor) {
     glUniform1f(m_circleProg[CU_SHADOW], std::clamp(fval(g_config.cursorShadow), 0.F, 1.F));
     glUniform1f(m_circleProg[CU_SHADOWSIZE], shadowSz * scale);
     glUniform1i(m_circleProg[CU_STYLE], style);
+
+    // cursor_gradient
+    const std::string gradName = g_config.cursorGradient->value();
+    const int         gradMode = gradName == "radial" ? 1 : gradName == "linear" ? 2 : gradName == "motion" ? 3 : 0;
+    glUniform1i(m_circleProg[CU_GRADMODE], gradMode);
+    // second color: gradient end, and the gem styles (16+) always blend cursor_color with it
+    const auto col2 = toRenderRGB(ctx, g_config.cursorGradientColor->value(), !gem);
+    glUniform3f(m_circleProg[CU_COLOR2], col2[0], col2[1], col2[2]);
+    if (gradMode != 0) {
+        Vector2D dir{0.0, 0.0};
+        float    motion = 0.F;
+        if (gradMode == 2) {
+            // CSS angles: 0° = upwards, clockwise; the second color lies in that direction
+            const double a = fval(g_config.cursorGradientAngle) * M_PI / 180.0;
+            dir            = {std::sin(a), -std::cos(a)};
+        } else if (gradMode == 3 && m_points.size() >= 2) {
+            // towards the trail: the point ~3 radii back along it. A short trail (slow, or fading
+            // out after stopping) bends the gradient back to radial, so there's no jump.
+            const double want = radius * 3.0;
+            double       len  = 0.0;
+            Vector2D     back = m_points[0].pos;
+            for (size_t i = 1; i < m_points.size(); ++i) {
+                len += m_points[i - 1].pos.distance(m_points[i].pos);
+                back = m_points[i].pos;
+                if (len >= want)
+                    break;
+            }
+            const Vector2D v = back - m_points[0].pos;
+            if (const double l = v.size(); l > 0.5) {
+                dir    = v / l;
+                motion = sc<float>(std::clamp(len / want, 0.0, 1.0));
+            }
+        }
+        glUniform2f(m_circleProg[CU_GRADDIR], sc<float>(dir.x), sc<float>(dir.y));
+        glUniform1f(m_circleProg[CU_MOTION], motion);
+    }
 
     g_pHyprOpenGL->blend(true);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // solid cursor → plain premultiplied over

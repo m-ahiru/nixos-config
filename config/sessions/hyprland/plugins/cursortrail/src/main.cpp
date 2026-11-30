@@ -29,7 +29,7 @@ static void registerConfig() {
     g_config.enabled           = makeShared<CBoolValue>  ("plugin:cursortrail:enabled",            "enable the cursor trail", true);
     g_config.lifetime          = makeShared<CIntValue>   ("plugin:cursortrail:lifetime",           "trail lifetime in ms", 175, SIntValueOptions{.min = 10, .max = 2000});
     g_config.opacity           = makeShared<CFloatValue> ("plugin:cursortrail:opacity",            "trail opacity", 0.75F, SFloatValueOptions{.min = 0.F, .max = 1.F});
-    g_config.blend             = makeShared<CStringValue>("plugin:cursortrail:blend",              "additive (glow) or normal", "additive");
+    g_config.blend             = makeShared<CStringValue>("plugin:cursortrail:blend",              "additive (glow), normal, or auto (glow on dark, darker trail on bright backgrounds)", "additive");
     g_config.width             = makeShared<CFloatValue> ("plugin:cursortrail:width",              "core width in px", 8.F, SFloatValueOptions{.min = 0.5F, .max = 64.F});
     g_config.glow              = makeShared<CFloatValue> ("plugin:cursortrail:glow",               "glow strength, 0 = off", 1.0F, SFloatValueOptions{.min = 0.F, .max = 4.F});
     g_config.glowSize          = makeShared<CFloatValue> ("plugin:cursortrail:glow_size",          "glow width as a multiple of the core", 4.F, SFloatValueOptions{.min = 1.F, .max = 12.F});
@@ -65,6 +65,9 @@ static void registerConfig() {
     g_config.cursorClickScale  = makeShared<CFloatValue> ("plugin:cursortrail:cursor_click_scale", "expand factor while a mouse button is held", 1.2F, SFloatValueOptions{.min = 0.25F, .max = 3.F});
     g_config.cursorColor       = makeShared<CColorValue> ("plugin:cursortrail:cursor_color",       "ring / glow color", 0xFFFFE600);
     g_config.cursorCenterColor = makeShared<CColorValue> ("plugin:cursortrail:cursor_center_color","filled center color", 0xFFFFFFFF);
+    g_config.cursorGradient    = makeShared<CStringValue>("plugin:cursortrail:cursor_gradient",    "off, radial, linear or motion (follows the movement into the trail)", "off");
+    g_config.cursorGradientColor = makeShared<CColorValue>("plugin:cursortrail:cursor_gradient_color", "second color of the cursor gradient", 0xFFFF5800);
+    g_config.cursorGradientAngle = makeShared<CFloatValue>("plugin:cursortrail:cursor_gradient_angle", "linear gradient direction in degrees", 135.F, SFloatValueOptions{.min = 0.F, .max = 360.F});
     g_config.petals            = makeShared<CBoolValue>  ("plugin:cursortrail:petals",             "sakura petals falling over the wallpaper", false);
     g_config.petalsStyle       = makeShared<CStringValue>("plugin:cursortrail:petals_style",       "sakura (petals) or lotus (star-shaped flowers)", "sakura");
     g_config.petalsCount       = makeShared<CIntValue>   ("plugin:cursortrail:petals_count",       "petals per monitor", 18, SIntValueOptions{.min = 1, .max = MAX_PETALS});
@@ -84,7 +87,7 @@ static void registerConfig() {
              g_config.glowSize,      g_config.hotCore,       g_config.velocitySize, g_config.velocityIntensity, g_config.color, g_config.gradient,
              g_config.tailColor,     g_config.hideInFullscreen, g_config.colorBoost, g_config.cursorEnabled, g_config.debug, g_config.cursorKeepLinger, g_config.cursorKeep, g_config.cursorKeepText, g_config.cursorTextDelay, g_config.cursorTextStyle, g_config.cursorTextHeight, g_config.cursorTextWidth, g_config.cursorInFullscreen, g_config.cursorStyle, g_config.cursorSize, g_config.cursorRing,
              g_config.cursorGlow,    g_config.cursorGlowSize, g_config.cursorOutline, g_config.cursorShadow, g_config.cursorShadowSize, g_config.cursorContrast, g_config.cursorHoverScale, g_config.cursorClickScale,
-             g_config.cursorColor,   g_config.cursorCenterColor, g_config.petals, g_config.petalsStyle, g_config.petalsCount, g_config.petalsColor, g_config.petalsOpacity,
+             g_config.cursorColor,   g_config.cursorCenterColor, g_config.cursorGradient, g_config.cursorGradientColor, g_config.cursorGradientAngle, g_config.petals, g_config.petalsStyle, g_config.petalsCount, g_config.petalsColor, g_config.petalsOpacity,
              g_config.petalsSize,    g_config.petalsSpeed, g_config.petalsGlow, g_config.petalsWind, g_config.petalsFps,
              g_config.petalsLand,    g_config.petalsRest}) {
         HyprlandAPI::addConfigValueV2(PHANDLE, v);

@@ -47,7 +47,7 @@ hl.config({
             enabled            = true,
             lifetime           = 175,          -- ms
             opacity            = 0.75,
-            blend              = "additive",   -- "additive" (glow) | "normal" (also visible on white)
+            blend              = "auto",   -- "additive" (glow) | "normal" (also visible on white)
 
             width              = 15,            -- core width in px
             glow               = 1.0,          -- glow strength, 0 = off
@@ -68,7 +68,7 @@ hl.config({
             -- ── osu!-style circle cursor (needs cursor.no_hardware_cursors = 1, see settings.lua) ──
             -- replaces every cursor; over text the normal I-beam stays and the trail pauses
             cursor              = true,
-            cursor_style        = 3,            -- shape 0..15, previews: github.com/m-ahiru/hypr-cursortrail#cursor-styles
+            cursor_style        = 22,            -- shape 0..15, previews: github.com/m-ahiru/hypr-cursortrail#cursor-styles
             debug               = false,        -- true: notifications about detected app cursors
             cursor_keep_linger  = 500,          -- ms without cursor after slurp ends, so the screenshot has no cursor in it (0 = off)
             cursor_keep         = "crosshair,cross,tcross,cross_reverse,diamond_cross", -- these stay the real cursor (screenshots, ...), trail pauses
@@ -78,27 +78,30 @@ hl.config({
             cursor_text_height  = 20,
             cursor_text_width   = 5,
             cursor_in_fullscreen = true,        -- circle also in fullscreen games/apps (trail stays off there)
-            cursor_size         = 11,           -- outer radius in px
+            cursor_size         = 13,           -- outer radius in px
             cursor_ring         = 4,            -- ring thickness
-            cursor_glow         = 0.4,          -- soft glow outside the ring, 0 = off
-            cursor_glow_size    = 4,
+            cursor_glow         = 0,          -- soft glow outside the ring, 0 = off
+            cursor_glow_size    = 0,
             -- visibility on any background:
             cursor_shadow       = 0.25,         -- soft dark halo behind the circle (helps on light/busy bg)
             cursor_shadow_size  = 9,
             cursor_contrast     = 0,            -- 0..1 inverted hairline, visible on literally anything
             cursor_outline      = 0,            -- 0..1 hard dark edge
-            cursor_hover_scale  = 1.25,         -- bigger over links / buttons
+            cursor_hover_scale  = 1,         -- bigger over links / buttons
             cursor_click_scale  = 1.2,          -- expands while a mouse button is held
             cursor_color        = pal.cursor,   -- ring + glow
             cursor_center_color = "rgb(ffffff)",
+            cursor_gradient       = "off",   -- "off" | "radial" | "linear" | "motion"
+            cursor_gradient_color = c.secondary,   -- = Trail-Farbe am Kopf
+            cursor_gradient_angle = 135,        -- nur für linear
 
             -- ── sakura petals (like mahiru.dev), only over the wallpaper, behind windows/bars ──
             petals              = true,
             petals_style        = "sakura",     -- "sakura" (petals like mahiru.dev) | "lotus" (star flowers)
-            petals_count        = 35,           -- per monitor, 1..64
+            petals_count        = 30,           -- per monitor, 1..64
             petals_color        = c.primary,    -- pale tint → this color, glow too
             petals_opacity      = 1.0,
-            petals_size         = 1.0,
+            petals_size         = 1.5,
             petals_speed        = 1.0,
             petals_glow         = 2.0,          -- 0 = off
             petals_wind         = 0,          -- quick mouse flicks blow them around, 0 = off

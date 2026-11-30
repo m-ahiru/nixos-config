@@ -145,6 +145,12 @@ class CCursorTrail {
     std::vector<float> m_ptsScratch;         // trail points for the uniform array
     std::vector<float> m_coreScratch;        // core radius per trail point
     bool                 m_glFailed = false;
+    // blend = auto: copy of the screen under the trail
+    GLuint               m_bgTex = 0, m_bgFbo = 0;
+    int                  m_bgW = 0, m_bgH = 0;
+    GLenum               m_bgFormat = 0;
+    bool                 m_bgFailed = false;
+    bool                 grabBackground(CTRenderCtx& ctx, PHLMONITOR monitor, float x1, float y1, float x2, float y2, float rect[4], float maxUV[2]);
     std::vector<SVertex> m_vertexScratch;
 
     // ── sakura petals (Petals.cpp) ──
