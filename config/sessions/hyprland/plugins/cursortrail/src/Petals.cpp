@@ -12,8 +12,7 @@
 // covered or its workspace goes away.
 //
 // Petals only cost something while they're visible: a timer moves them at petals_fps and only
-// their own small boxes get redrawn. Over a fullscreen window or while a game hides the cursor
-// they pause completely.
+// their own small boxes get redrawn. While a window is fullscreen they pause completely.
 
 #if __has_include(<bits/stdc++.h>)
 #include <bits/stdc++.h>
@@ -395,8 +394,9 @@ void CCursorTrail::onRenderPostWallpaper(CTRenderCtx& ctx, PHLMONITOR monitor) {
     f.size  = monitor->m_size;
     f.scale = sc<float>(monitor->m_scale);
 
-    // nothing over fullscreen windows or while a game hides the pointer: no element, no frames
-    f.paused = fullscreenOn(monitor) || cursorHidden();
+    // a fullscreen window covers the wallpaper anyway: no element, no frames. Not tied to a hidden
+    // pointer: Hyprland hides it on key presses (workspace switch) and terminals while typing.
+    f.paused = CTCompat::hasFullscreen(monitor->m_activeWorkspace) && !monitor->m_activeSpecialWorkspace;
     if (f.paused) {
         f.last = now;
         for (auto& p : f.petals)
