@@ -12,6 +12,9 @@ inline HANDLE PHANDLE = nullptr;
 // number of cursor_style shapes (CURSORSHAPE_LIB in Shaders.hpp)
 inline constexpr int CURSOR_STYLE_COUNT = 16;
 
+// upper bound of plugin.cursortrail.petals_count (MAX_PETALS in the petal shader)
+inline constexpr int MAX_PETALS = 64;
+
 // All values live under plugin.cursortrail.* (Lua) / plugin:cursortrail:* (hyprlang).
 struct SCursorTrailConfig {
     SP<Config::Values::CBoolValue>   enabled;
@@ -55,6 +58,20 @@ struct SCursorTrailConfig {
     SP<Config::Values::CFloatValue>  cursorClickScale;   // expand factor while a button is held
     SP<Config::Values::CColorValue>  cursorColor;        // ring / glow color
     SP<Config::Values::CColorValue>  cursorCenterColor;  // filled center
+
+    // sakura petals falling over the wallpaper, under windows and bars (Petals.cpp)
+    SP<Config::Values::CBoolValue>   petals;             // on / off
+    SP<Config::Values::CStringValue> petalsStyle;        // "sakura" | "lotus"
+    SP<Config::Values::CIntValue>    petalsCount;        // petals per monitor
+    SP<Config::Values::CColorValue>  petalsColor;        // accent; the gradient's lighter stops derive from it
+    SP<Config::Values::CFloatValue>  petalsOpacity;      // multiplier on each petal's own opacity
+    SP<Config::Values::CFloatValue>  petalsSize;         // size multiplier
+    SP<Config::Values::CFloatValue>  petalsSpeed;        // fall / sway / spin speed multiplier
+    SP<Config::Values::CFloatValue>  petalsGlow;         // glow multiplier, 0 = none
+    SP<Config::Values::CFloatValue>  petalsWind;         // how hard quick mouse moves blow them around, 0 = off
+    SP<Config::Values::CIntValue>    petalsFps;          // how often they move (they only redraw their own spots)
+    SP<Config::Values::CFloatValue>  petalsLand;         // chance that a petal hitting a window's top edge stays there, 0 = never
+    SP<Config::Values::CFloatValue>  petalsRest;         // seconds a landed petal stays (±50 %) before it slides off
 };
 
 inline SCursorTrailConfig g_config;

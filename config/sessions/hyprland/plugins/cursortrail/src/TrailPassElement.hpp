@@ -2,6 +2,8 @@
 
 #include <hyprland/src/render/pass/PassElement.hpp>
 
+#include "hyprversion.hpp"
+
 // One element type for both the trail and the circle cursor, so PLUGIN_EXIT can
 // remove everything with a single removeAllOfType().
 class CCursorTrailPassElement : public IPassElement {
@@ -10,16 +12,18 @@ class CCursorTrailPassElement : public IPassElement {
         KIND_TRAIL = 0,
         KIND_CIRCLE,
         KIND_TEXT,
+        KIND_PETALS,
+        KIND_PETALS_LANDED,
     };
 
     explicit CCursorTrailPassElement(eKind kind) : m_kind(kind) {}
     virtual ~CCursorTrailPassElement() = default;
 
-    virtual std::vector<UP<IPassElement>> draw() override;
-    virtual bool                          needsLiveBlur() override {
+    virtual std::vector<UP<IPassElement>> draw(CT_PASS_CTX) override;
+    virtual bool                          needsLiveBlur(CT_PASS_CTX) override {
         return false;
     }
-    virtual bool needsPrecomputeBlur() override {
+    virtual bool needsPrecomputeBlur(CT_PASS_CTX) override {
         return false;
     }
     virtual const char* passName() override {

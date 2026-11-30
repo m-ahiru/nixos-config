@@ -39,7 +39,6 @@
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/Compositor.hpp>
-#include <hyprland/src/desktop/Workspace.hpp>
 #include "compat.hpp"
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
@@ -162,10 +161,10 @@ static std::array<float, 3> boostSaturation(float r, float g, float b, float amo
     return {out[0] + m, out[1] + m, out[2] + m};
 }
 
-static std::array<float, 3> toRenderRGB(Config::INTEGER hex, bool boost = false) {
+static std::array<float, 3> toRenderRGB(CTRenderCtx& ctx, Config::INTEGER hex, bool boost = false) {
     const CHyprColor col{sc<uint64_t>(hex)};
     const auto       rgb       = boostSaturation(sc<float>(col.r), sc<float>(col.g), sc<float>(col.b), boost ? fval(g_config.colorBoost) : 0.F);
-    const auto       converted = g_pHyprRenderer->getConvertedColor(CHyprColor{rgb[0], rgb[1], rgb[2], 1.F});
+    const auto       converted = CTCompat::convertColor(ctx, CHyprColor{rgb[0], rgb[1], rgb[2], 1.F});
     return {sc<float>(converted.r), sc<float>(converted.g), sc<float>(converted.b)};
 }
 
@@ -178,6 +177,7 @@ void CCursorTrail::onPointerMoved() {
     const auto now = TrailClock::now();
     const auto pos = CTCompat::pointer()->position();
 
+    petalsWind(pos, now);
     updateCursorBox();
 
     // cursor hidden (in-game with a locked/hidden pointer, inactive timeout, ...): no trail, no circle,
@@ -799,7 +799,20 @@ bool CCursorTrail::wantStyledText(PHLMONITOR monitor) const {
 
 // ───────────────────────────── render hooks ─────────────────────────────────
 
-void CCursorTrail::onRenderLastMoment(PHLMONITOR monitor) {
+// The texture Hyprland's software cursor element uses on `monitor`. 0.57 keeps one cursor image
+// per monitor scale (private API, reachable here thanks to the define at the top of this file).
+static SP<Render::ITexture> cursorTextureOn(const PHLMONITOR& monitor) {
+    auto* pm = CTCompat::pointer();
+    if (!pm)
+        return nullptr;
+#ifdef CT_HYPRLAND_057
+    if (monitor)
+        return pm->cursorTextureForImage(pm->cursorImageForMonitor(monitor));
+#endif
+    return pm->getCurrentCursorTexture();
+}
+
+void CCursorTrail::onRenderLastMoment(CTRenderCtx& ctx, PHLMONITOR monitor) {
     analyzeClientCursor();
 
     const auto now = TrailClock::now();
@@ -812,9 +825,9 @@ void CCursorTrail::onRenderLastMoment(PHLMONITOR monitor) {
 
     // locate the software cursor in this frame's pass (CTexPassElement with the cursor texture,
     // or hypr-dynamic-cursors' own element). Not found = hardware cursor / cursor hidden / other monitor.
-    auto&                 pass      = g_pHyprRenderer->m_renderPass;
+    auto&                 pass      = CTCompat::pass(ctx);
     auto&                 elems     = pass.m_passElements;
-    const auto            cursorTex = CTCompat::pointer() ? CTCompat::pointer()->getCurrentCursorTexture() : nullptr;
+    const auto            cursorTex = cursorTextureOn(monitor);
     std::optional<size_t> cursorIdx;
 
     for (size_t i = elems.size(); i-- > 0;) {
@@ -1005,6 +1018,9 @@ void CCursorTrail::destroyGL() {
         glDeleteProgram(m_contrastProg.id);
     if (m_textProg.id)
         glDeleteProgram(m_textProg.id);
+    if (m_petalProg.id)
+        glDeleteProgram(m_petalProg.id);
+    m_petalProg = {};
     if (m_readFbo)
         glDeleteFramebuffers(1, &m_readFbo);
     if (m_readTex)
@@ -1023,12 +1039,12 @@ void CCursorTrail::destroyGL() {
 
 // Binds `prog`, lets `setUniforms` fill it, uploads m_vertexScratch and draws it inside the
 // current damage. Restores every bit of GL state Hyprland caches.
-void CCursorTrail::uploadAndDraw(PHLMONITOR monitor, const SProgram& prog, GLenum mode) {
-    auto& renderData = g_pHyprRenderer->m_renderData;
+void CCursorTrail::uploadAndDraw(CTRenderCtx& ctx, PHLMONITOR monitor, const SProgram& prog, GLenum mode) {
+    auto& renderData = CTCompat::renderData(ctx);
 
     CBox  fullBox = {0, 0, monitor->m_transformedSize.x, monitor->m_transformedSize.y};
     renderData.renderModif.applyToBox(fullBox);
-    const auto proj = g_pHyprRenderer->projectBoxToTarget(fullBox).getMatrix();
+    const auto proj = CTCompat::projectBox(ctx, fullBox).getMatrix();
 
     glUniformMatrix3fv(prog[0], 1, GL_TRUE, proj.data());
     glUniform2f(prog[1], sc<float>(fullBox.w), sc<float>(fullBox.h));
@@ -1037,11 +1053,11 @@ void CCursorTrail::uploadAndDraw(PHLMONITOR monitor, const SProgram& prog, GLenu
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
     glBufferData(GL_ARRAY_BUFFER, sc<GLsizeiptr>(m_vertexScratch.size() * sizeof(SVertex)), m_vertexScratch.data(), GL_STREAM_DRAW);
 
-    renderData.damage.forEachRect([this, mode](const auto& RECT) {
-        g_pHyprOpenGL->scissor(&RECT, g_pHyprRenderer->m_renderData.transformDamage);
+    renderData.damage.forEachRect([this, mode, &ctx](const auto& RECT) {
+        CTCompat::scissor(ctx, &RECT);
         glDrawArrays(mode, 0, sc<GLsizei>(m_vertexScratch.size()));
     });
-    g_pHyprOpenGL->scissor(nullptr);
+    CTCompat::scissor(ctx, nullptr);
 }
 
 namespace {
@@ -1062,8 +1078,8 @@ namespace {
     };
 }
 
-void CCursorTrail::drawTrail(PHLMONITOR monitor) {
-    if (!monitor || m_points.size() < 2 || !ensureGL() || g_pHyprRenderer->m_renderData.damage.empty())
+void CCursorTrail::drawTrail(CTRenderCtx& ctx, PHLMONITOR monitor) {
+    if (!monitor || m_points.size() < 2 || !ensureGL() || CTCompat::renderData(ctx).damage.empty())
         return;
 
     const double scale = monitor->m_scale;
@@ -1121,8 +1137,8 @@ void CCursorTrail::drawTrail(PHLMONITOR monitor) {
     const float fx1 = sc<float>(x1), fy1 = sc<float>(y1), fx2 = sc<float>(x2), fy2 = sc<float>(y2);
     m_vertexScratch = {{fx1, fy1, fx1, fy1}, {fx2, fy1, fx2, fy1}, {fx1, fy2, fx1, fy2}, {fx2, fy2, fx2, fy2}};
 
-    const auto    head     = toRenderRGB(g_config.color->value(), true);
-    const auto    tail     = g_config.gradient->value() ? toRenderRGB(g_config.tailColor->value(), true) : head;
+    const auto    head     = toRenderRGB(ctx, g_config.color->value(), true);
+    const auto    tail     = g_config.gradient->value() ? toRenderRGB(ctx, g_config.tailColor->value(), true) : head;
     const bool    additive = g_config.blend->value() != "normal";
 
     SGLStateGuard guard;
@@ -1143,11 +1159,11 @@ void CCursorTrail::drawTrail(PHLMONITOR monitor) {
     else
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // premultiplied over
 
-    uploadAndDraw(monitor, m_trailProg, GL_TRIANGLE_STRIP);
+    uploadAndDraw(ctx, monitor, m_trailProg, GL_TRIANGLE_STRIP);
 }
 
-void CCursorTrail::drawCursor(PHLMONITOR monitor) {
-    if (!monitor || !CTCompat::pointer() || !ensureGL() || g_pHyprRenderer->m_renderData.damage.empty())
+void CCursorTrail::drawCursor(CTRenderCtx& ctx, PHLMONITOR monitor) {
+    if (!monitor || !CTCompat::pointer() || !ensureGL() || CTCompat::renderData(ctx).damage.empty())
         return;
 
     const float    scale    = sc<float>(monitor->m_scale);
@@ -1164,8 +1180,8 @@ void CCursorTrail::drawCursor(PHLMONITOR monitor) {
 
     m_vertexScratch = {{x - h, y - h, -1.F, -1.F}, {x + h, y - h, 1.F, -1.F}, {x - h, y + h, -1.F, 1.F}, {x + h, y + h, 1.F, 1.F}};
 
-    const auto    ringCol   = toRenderRGB(g_config.cursorColor->value(), true);
-    const auto    centerCol = toRenderRGB(g_config.cursorCenterColor->value());
+    const auto    ringCol   = toRenderRGB(ctx, g_config.cursorColor->value(), true);
+    const auto    centerCol = toRenderRGB(ctx, g_config.cursorCenterColor->value());
 
     SGLStateGuard guard;
     glUseProgram(m_circleProg.id);
@@ -1184,7 +1200,7 @@ void CCursorTrail::drawCursor(PHLMONITOR monitor) {
     g_pHyprOpenGL->blend(true);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // solid cursor → plain premultiplied over
 
-    uploadAndDraw(monitor, m_circleProg, GL_TRIANGLE_STRIP);
+    uploadAndDraw(ctx, monitor, m_circleProg, GL_TRIANGLE_STRIP);
 
     // optional inverted hairline: always contrasts with whatever is behind the ring
     if (const float contrast = std::clamp(fval(g_config.cursorContrast), 0.F, 1.F); contrast > 0.F) {
@@ -1195,13 +1211,13 @@ void CCursorTrail::drawCursor(PHLMONITOR monitor) {
         glUniform1f(m_contrastProg[XU_RING], ring * scale);
         glUniform1i(m_contrastProg[XU_STYLE], style);
         glBlendFunc(GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA);
-        uploadAndDraw(monitor, m_contrastProg, GL_TRIANGLE_STRIP);
+        uploadAndDraw(ctx, monitor, m_contrastProg, GL_TRIANGLE_STRIP);
     }
 }
 
 // Styled I-beam: same colors, glow and shadow as the circle. Hotspot = center of the beam.
-void CCursorTrail::drawTextCursor(PHLMONITOR monitor) {
-    if (!monitor || !CTCompat::pointer() || !ensureGL() || g_pHyprRenderer->m_renderData.damage.empty())
+void CCursorTrail::drawTextCursor(CTRenderCtx& ctx, PHLMONITOR monitor) {
+    if (!monitor || !CTCompat::pointer() || !ensureGL() || CTCompat::renderData(ctx).damage.empty())
         return;
 
     const float    scale    = sc<float>(monitor->m_scale);
@@ -1221,8 +1237,8 @@ void CCursorTrail::drawTextCursor(PHLMONITOR monitor) {
     // uv = px offset from the hotspot
     m_vertexScratch = {{x - h, y - h, -h, -h}, {x + h, y - h, h, -h}, {x - h, y + h, -h, h}, {x + h, y + h, h, h}};
 
-    const auto    ringCol   = toRenderRGB(g_config.cursorColor->value(), true);
-    const auto    centerCol = toRenderRGB(g_config.cursorCenterColor->value());
+    const auto    ringCol   = toRenderRGB(ctx, g_config.cursorColor->value(), true);
+    const auto    centerCol = toRenderRGB(ctx, g_config.cursorCenterColor->value());
 
     SGLStateGuard guard;
     glUseProgram(m_textProg.id);
@@ -1241,5 +1257,10 @@ void CCursorTrail::drawTextCursor(PHLMONITOR monitor) {
     g_pHyprOpenGL->blend(true);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
-    uploadAndDraw(monitor, m_textProg, GL_TRIANGLE_STRIP);
+    uploadAndDraw(ctx, monitor, m_textProg, GL_TRIANGLE_STRIP);
+}
+
+// shared with Petals.cpp
+GLuint ctLinkProgram(const char* vert, const char* frag) {
+    return linkProgram(vert, frag);
 }

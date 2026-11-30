@@ -105,7 +105,6 @@
     easyeffects
     chromium
     pavucontrol
-    obs-studio
     p7zip
     papers
     fastfetch

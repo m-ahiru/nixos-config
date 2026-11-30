@@ -4,6 +4,7 @@
 #include <deque>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <GLES3/gl32.h>
@@ -12,7 +13,11 @@
 #include <hyprland/src/helpers/memory/Memory.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 
+#include "hyprversion.hpp"
+
 #include "CursorTheme.hpp"
+
+class CEventLoopTimer;
 
 namespace Render {
     class ITexture;
@@ -34,13 +39,21 @@ class CCursorTrail {
     void preloadKeptImages();                     // read the cursor_keep shapes from the theme now
 
     // render side (render-stage listener, GL context is current)
-    void onRenderLastMoment(PHLMONITOR monitor);
+    void onRenderLastMoment(CTRenderCtx& ctx, PHLMONITOR monitor);
     void onRenderPost(PHLMONITOR monitor);
 
+    // sakura petals (Petals.cpp): drawn right after the wallpaper, so windows and bars cover them
+    void onRenderPostWallpaper(CTRenderCtx& ctx, PHLMONITOR monitor);
+    void drawPetals(CTRenderCtx& ctx, PHLMONITOR monitor);
+    // petals resting on top of windows: drawn right after the windows, under bars and overlays
+    void onRenderPostWindows(CTRenderCtx& ctx, PHLMONITOR monitor);
+    void drawLandedPetals(CTRenderCtx& ctx, PHLMONITOR monitor);
+    void stopPetals();
+
     // called by the pass elements
-    void drawTrail(PHLMONITOR monitor);
-    void drawCursor(PHLMONITOR monitor);
-    void drawTextCursor(PHLMONITOR monitor);
+    void drawTrail(CTRenderCtx& ctx, PHLMONITOR monitor);
+    void drawCursor(CTRenderCtx& ctx, PHLMONITOR monitor);
+    void drawTextCursor(CTRenderCtx& ctx, PHLMONITOR monitor);
 
     // applies the damage scheduled by queueDamage()
     void flushDamage();
@@ -134,6 +147,62 @@ class CCursorTrail {
     bool                 m_glFailed = false;
     std::vector<SVertex> m_vertexScratch;
 
+    // ── sakura petals (Petals.cpp) ──
+    struct SPetal {
+        float    a = 0, b = 0, c = 0; // the site's three pseudo-random values
+        Vector2D off, vel;            // wind: offset (logical px) and its velocity (px/s)
+        float    spinOff = 0.F;       // extra spin from gusts, degrees
+        long     cycle   = -1;        // fall cycle, wind resets when a petal starts over
+        long     landed  = -2;        // the cycle in which it landed on a window: hidden until the next
+        double   prevBottom = 0.0;    // lower edge last frame (global y), for landing
+        bool     hasPrev    = false;
+    };
+    struct SPetalPose {
+        Vector2D center; // global logical px
+        float    w = 0, h = 0, rot = 0, squash = 1, opacity = 1, blur = 0;
+        float    variant = 0; // lotus: petal count + phase (see PETAL_FRAG)
+    };
+    // a petal lying on a window's top edge, or sliding / blown off it
+    struct SLandedPetal {
+        PHLWINDOWREF           window;
+        double                 relX = 0, lift = 0;  // center: window left + relX, top edge - lift
+        float                  w = 0, h = 0, rot = 0, squash = 1, opacity = 1, blur = 0, variant = 0;
+        TrailClock::time_point at{};
+        double                 rest = 8.0;          // seconds before it slides off
+        bool                   loose = false;       // sliding / blown off: moves freely and fades
+        Vector2D               pos, vel;            // while loose: center (global) and velocity
+        float                  spin = 0.F;          // while loose: rad/s
+        double                 fade = 1.0;          // while loose: 1 → 0
+    };
+    struct SPetalField {
+        std::vector<SPetal>    petals;
+        std::vector<SLandedPetal> landed;
+        std::vector<PHLWINDOWREF> stack;  // windows on screen, bottom → top (this frame)
+        TrailClock::time_point lastLanded{};
+        int                    style = -1; // petals_style the landed ones were made with
+        Vector2D               pos, size; // monitor box, logical
+        float                  scale = 1.F;
+        bool                   paused = false;
+        TrailClock::time_point last{};
+    };
+    std::unordered_map<std::string, SPetalField> m_petalFields; // by monitor name
+    SProgram                                     m_petalProg;
+    SP<CEventLoopTimer>                          m_petalTimer;
+    std::vector<CBox>                            m_petalDamaged; // global boxes drawn last time
+    Vector2D                                     m_petalMouse;
+    TrailClock::time_point                       m_petalMouseAt{};
+    TrailClock::time_point                       m_petalEpoch = TrailClock::now();
+    std::vector<float>                           m_petalShape, m_petalLook;
+
+    SPetalPose petalPose(const SPetal& p, const SPetalField& f, double t) const;
+    void       petalsLand(SPetalField& f, PHLMONITOR monitor, double t, TrailClock::time_point now);
+    SPetalPose landedPose(const SLandedPetal& l) const;
+    void       drawPetalBatch(CTRenderCtx& ctx, PHLMONITOR monitor, const std::vector<SPetalPose>& poses);
+    void       petalsWind(const Vector2D& pos, TrailClock::time_point now);
+    void       petalsTick();
+    void       armPetalTimer();
+    bool       ensurePetalGL();
+
     void                 prune(TrailClock::time_point now);
     void                 buildPoints(TrailClock::time_point now);
     void                 updateCursorBox();
@@ -154,7 +223,7 @@ class CCursorTrail {
     bool                 wantCircle(PHLMONITOR monitor) const;
     bool                 wantStyledText(PHLMONITOR monitor) const;
     bool                 ensureGL();
-    void                 uploadAndDraw(PHLMONITOR monitor, const SProgram& prog, GLenum mode);
+    void                 uploadAndDraw(CTRenderCtx& ctx, PHLMONITOR monitor, const SProgram& prog, GLenum mode);
     void                 queueDamage();
 };
 

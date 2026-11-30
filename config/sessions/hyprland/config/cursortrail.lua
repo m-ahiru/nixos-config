@@ -91,6 +91,20 @@ hl.config({
             cursor_click_scale  = 1.2,          -- expands while a mouse button is held
             cursor_color        = pal.cursor,   -- ring + glow
             cursor_center_color = "rgb(ffffff)",
+
+            -- ── sakura petals (like mahiru.dev), only over the wallpaper, behind windows/bars ──
+            petals              = true,
+            petals_style        = "sakura",     -- "sakura" (petals like mahiru.dev) | "lotus" (star flowers)
+            petals_count        = 35,           -- per monitor, 1..64
+            petals_color        = c.primary,    -- pale tint → this color, glow too
+            petals_opacity      = 1.0,
+            petals_size         = 1.0,
+            petals_speed        = 1.0,
+            petals_glow         = 2.0,          -- 0 = off
+            petals_wind         = 0,          -- quick mouse flicks blow them around, 0 = off
+            petals_fps          = 60,           -- lower = less GPU
+            petals_land         = 0.75,         -- chance to land on a window's top edge, 0 = never
+            petals_rest         = 8,            -- seconds a landed petal stays (0.5–1.5× random)
         },
     },
 })

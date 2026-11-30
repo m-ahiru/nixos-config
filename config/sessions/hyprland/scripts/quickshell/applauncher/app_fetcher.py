@@ -15,6 +15,7 @@ def fetch_apps():
         '/var/lib/flatpak/exports/share/applications',
         f'{home}/.local/share/flatpak/exports/share/applications',
         f'{home}/.nix-profile/share/applications',
+        f'/etc/profiles/per-user/{os.environ.get("USER", "")}/share/applications',
         '/run/current-system/sw/share/applications'
     ]
     

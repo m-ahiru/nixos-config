@@ -62,13 +62,16 @@ hl.window_rule({ match = { class = "^(retroarch)$" },                         wo
 -- Ohne das bleibt der Cursor nach Workspace-Wechsel sichtbar, bis man die Maus bewegt
 -- (RetroArch versteckt ihn erst, wenn es wieder ein Pointer-Enter bekommt).
 -- cursor:invisible blendet auch den cursortrail-Kreis aus (Plugin checkt m_cursorHidden).
-local cursorHiddenFor = false
+-- Gleichzeitig: SNES-Input-Overlay in OBS nur zeigen, solange RetroArch fokussiert ist
+-- (obs-overlay kommt aus config/programs/obs).
+local retroarchFocused = false
 hl.on("window.active", function(w)
     local ok, cls = pcall(function() return w and w.class end)
-    local hide = ok and cls == "retroarch"
-    if hide ~= cursorHiddenFor then
-        cursorHiddenFor = hide
-        hl.config({ cursor = { invisible = hide } })
+    local focused = ok and cls == "retroarch"
+    if focused ~= retroarchFocused then
+        retroarchFocused = focused
+        hl.config({ cursor = { invisible = focused } })
+        hl.exec_cmd("obs-overlay " .. (focused and "on" or "off"))
     end
 end)
 

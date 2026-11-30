@@ -65,6 +65,18 @@ static void registerConfig() {
     g_config.cursorClickScale  = makeShared<CFloatValue> ("plugin:cursortrail:cursor_click_scale", "expand factor while a mouse button is held", 1.2F, SFloatValueOptions{.min = 0.25F, .max = 3.F});
     g_config.cursorColor       = makeShared<CColorValue> ("plugin:cursortrail:cursor_color",       "ring / glow color", 0xFFFFE600);
     g_config.cursorCenterColor = makeShared<CColorValue> ("plugin:cursortrail:cursor_center_color","filled center color", 0xFFFFFFFF);
+    g_config.petals            = makeShared<CBoolValue>  ("plugin:cursortrail:petals",             "sakura petals falling over the wallpaper", false);
+    g_config.petalsStyle       = makeShared<CStringValue>("plugin:cursortrail:petals_style",       "sakura (petals) or lotus (star-shaped flowers)", "sakura");
+    g_config.petalsCount       = makeShared<CIntValue>   ("plugin:cursortrail:petals_count",       "petals per monitor", 18, SIntValueOptions{.min = 1, .max = MAX_PETALS});
+    g_config.petalsColor       = makeShared<CColorValue> ("plugin:cursortrail:petals_color",       "petal accent color", 0xFFB490FC);
+    g_config.petalsOpacity     = makeShared<CFloatValue> ("plugin:cursortrail:petals_opacity",     "petal opacity multiplier", 1.F, SFloatValueOptions{.min = 0.F, .max = 1.F});
+    g_config.petalsSize        = makeShared<CFloatValue> ("plugin:cursortrail:petals_size",        "petal size multiplier", 1.F, SFloatValueOptions{.min = 0.25F, .max = 4.F});
+    g_config.petalsSpeed       = makeShared<CFloatValue> ("plugin:cursortrail:petals_speed",       "petal speed multiplier", 1.F, SFloatValueOptions{.min = 0.1F, .max = 4.F});
+    g_config.petalsGlow        = makeShared<CFloatValue> ("plugin:cursortrail:petals_glow",        "petal glow multiplier", 1.F, SFloatValueOptions{.min = 0.F, .max = 3.F});
+    g_config.petalsWind        = makeShared<CFloatValue> ("plugin:cursortrail:petals_wind",        "how hard quick mouse moves blow petals around", 1.F, SFloatValueOptions{.min = 0.F, .max = 5.F});
+    g_config.petalsFps         = makeShared<CIntValue>   ("plugin:cursortrail:petals_fps",         "petal animation frame rate", 60, SIntValueOptions{.min = 10, .max = 240});
+    g_config.petalsLand        = makeShared<CFloatValue> ("plugin:cursortrail:petals_land",        "chance that a petal lands on a window's top edge", 0.35F, SFloatValueOptions{.min = 0.F, .max = 1.F});
+    g_config.petalsRest        = makeShared<CFloatValue> ("plugin:cursortrail:petals_rest",        "seconds a landed petal stays", 8.F, SFloatValueOptions{.min = 0.5F, .max = 120.F});
     // clang-format on
 
     for (const SP<IValue>& v : std::initializer_list<SP<IValue>>{
@@ -72,7 +84,9 @@ static void registerConfig() {
              g_config.glowSize,      g_config.hotCore,       g_config.velocitySize, g_config.velocityIntensity, g_config.color, g_config.gradient,
              g_config.tailColor,     g_config.hideInFullscreen, g_config.colorBoost, g_config.cursorEnabled, g_config.debug, g_config.cursorKeepLinger, g_config.cursorKeep, g_config.cursorKeepText, g_config.cursorTextDelay, g_config.cursorTextStyle, g_config.cursorTextHeight, g_config.cursorTextWidth, g_config.cursorInFullscreen, g_config.cursorStyle, g_config.cursorSize, g_config.cursorRing,
              g_config.cursorGlow,    g_config.cursorGlowSize, g_config.cursorOutline, g_config.cursorShadow, g_config.cursorShadowSize, g_config.cursorContrast, g_config.cursorHoverScale, g_config.cursorClickScale,
-             g_config.cursorColor,   g_config.cursorCenterColor}) {
+             g_config.cursorColor,   g_config.cursorCenterColor, g_config.petals, g_config.petalsStyle, g_config.petalsCount, g_config.petalsColor, g_config.petalsOpacity,
+             g_config.petalsSize,    g_config.petalsSpeed, g_config.petalsGlow, g_config.petalsWind, g_config.petalsFps,
+             g_config.petalsLand,    g_config.petalsRest}) {
         HyprlandAPI::addConfigValueV2(PHANDLE, v);
     }
 }
@@ -187,6 +201,21 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             g_trail->onPointerButton(e.state == WL_POINTER_BUTTON_STATE_PRESSED);
     });
 
+#ifdef CT_HYPRLAND_057
+    static auto onStage = Event::bus()->m_events.render.stage.listen([](const Event::SRenderStageEvent& e) {
+        if (!g_trail || !e.monitor)
+            return;
+
+        if (e.stage == RENDER_LAST_MOMENT && e.context)
+            g_trail->onRenderLastMoment(e.context->get(), e.monitor);
+        else if (e.stage == RENDER_POST_WALLPAPER && e.context)
+            g_trail->onRenderPostWallpaper(e.context->get(), e.monitor);
+        else if (e.stage == RENDER_POST_WINDOWS && e.context)
+            g_trail->onRenderPostWindows(e.context->get(), e.monitor);
+        else if (e.stage == RENDER_POST)
+            g_trail->onRenderPost(e.monitor);
+    });
+#else
     static auto onStage = Event::bus()->m_events.render.stage.listen([](eRenderStage stage) {
         if (!g_trail)
             return;
@@ -195,11 +224,17 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         if (!monitor)
             return;
 
+        CTRenderCtx ctx;
         if (stage == RENDER_LAST_MOMENT)
-            g_trail->onRenderLastMoment(monitor);
+            g_trail->onRenderLastMoment(ctx, monitor);
+        else if (stage == RENDER_POST_WALLPAPER)
+            g_trail->onRenderPostWallpaper(ctx, monitor);
+        else if (stage == RENDER_POST_WINDOWS)
+            g_trail->onRenderPostWindows(ctx, monitor);
         else if (stage == RENDER_POST)
             g_trail->onRenderPost(monitor);
     });
+#endif
 
     // values exist now → re-run the config so plugin.cursortrail.* gets applied
     HyprlandAPI::reloadConfig();
@@ -214,10 +249,13 @@ APICALL EXPORT void PLUGIN_EXIT() {
         HyprlandAPI::removeFunctionHook(PHANDLE, g_setCursorSurfaceHook);
     g_setCursorFromNameHook = g_setCursorSurfaceHook = nullptr;
 
+#ifndef CT_HYPRLAND_057 // 0.57+ builds a fresh pass every frame, nothing of ours is left in it
     if (g_pHyprRenderer)
         g_pHyprRenderer->m_renderPass.removeAllOfType("CCursorTrailPassElement");
+#endif
 
     if (g_trail) {
+        g_trail->stopPetals();
         if (Render::GL::g_pHyprOpenGL)
             Render::GL::g_pHyprOpenGL->makeEGLCurrent();
         g_trail->destroyGL();

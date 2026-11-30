@@ -390,3 +390,134 @@ void main() {
     fragColor = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0);
 }
 )glsl";
+
+// ───────────────────────── sakura petals ─────────────────────────────────────
+// Same look as the petals on mahiru.dev: a box with two opposite corners rounded all the way
+// (border-radius: 120% 0 120% 0), a 135° gradient from very light over light to the accent
+// color, a soft glow like `box-shadow: 0 0 12px` and an optional slight blur. Spin is
+// rotate(θ) rotateX(φ) without perspective, i.e. a rotation plus a vertical squash by cos φ.
+// All petals of a monitor are one draw call: aData.x carries the petal index (4·i + u).
+//
+// uStyle 1 draws star-shaped lotus flowers instead: 5–6 pointed, slightly curled petals around a
+// dark center with a light dot, accent at the base fading to the pale tint at the tips.
+inline constexpr const char* PETAL_FRAG = R"glsl(#version 300 es
+precision highp float;
+
+#define MAX_PETALS 64
+
+uniform vec4  uShape[MAX_PETALS]; // w, h (px), rotation (rad), squash (cos φ)
+uniform vec4  uLook[MAX_PETALS];  // opacity, blur (px), half quad size (px), lotus: petal count + phase
+uniform vec3  uC0;                // gradient start (very light)
+uniform vec3  uC1;                // gradient middle (light)
+uniform vec3  uC2;                // gradient end (accent)
+uniform float uGlow;              // glow strength (site: 0.35)
+uniform float uGlowSigma;         // glow softness in px (site: 12px blur → σ 6px)
+uniform int   uStyle;             // 0 sakura, 1 lotus
+uniform vec3  uC3;                // lotus center (dark accent)
+
+in vec2 vUV;
+
+out vec4 fragColor;
+
+float sdBox(vec2 p, vec2 b) {
+    vec2 d = abs(p) - b;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+float erfApprox(float x) { // Abramowitz-Stegun 7.1.26 is overkill here; tanh fit, |err| < 0.01
+    return tanh(1.202 * x * (1.0 + 0.0895 * x * x));
+}
+
+// iq's ellipse approximation, good enough for a few pixels of falloff
+float sdEllipse(vec2 p, vec2 r) {
+    float k0 = length(p / r);
+    float k1 = length(p / (r * r));
+    return k0 * (k0 - 1.0) / max(k1, 1e-5);
+}
+
+// lotus: n pointed petals of length L. One petal along +x: distance in px (negative inside),
+// t = position along it 0..1, y = across it relative to its half width.
+float sdLotusPetal(float r, float da, float L, out float t, out float y) {
+    vec2  pp   = r * vec2(cos(da), sin(da));
+    t          = clamp(pp.x / L, 0.0, 1.0);
+    float W    = L * 0.25;
+    float hwid = W * sin(3.14159265 * pow(t, 0.72)) + W * 0.22 * (1.0 - t); // widest early, pointed tip
+    float yc   = pp.y - W * 0.55 * t * t;                                    // curled to one side
+    y          = yc / max(hwid, 1e-3);
+    return max(abs(yc) - hwid, pp.x - L);
+}
+
+// the nearest petal and its neighbour (the curl reaches across the sector border), plus the middle
+float sdLotus(vec2 q, float L, float n, float phase, out float t, out float y, out float r) {
+    float sec = 6.2831853 / n;
+    float a   = atan(q.y, q.x) + phase;
+    float da  = mod(a + 0.5 * sec, sec) - 0.5 * sec; // angle from the nearest petal's axis
+    r         = length(q);
+    float t2, y2;
+    float d   = sdLotusPetal(r, da, L, t, y);
+    float d2  = sdLotusPetal(r, da - sign(da) * sec, L, t2, y2);
+    if (d2 < d) {
+        d = d2;
+        t = t2;
+        y = y2;
+    }
+    return min(d, r - L * 0.17);                     // closed in the middle
+}
+
+void main() {
+    float idx   = floor((vUV.x + 2.0) / 4.0);
+    int   i     = int(idx);
+    vec2  uv    = vec2(vUV.x - idx * 4.0, vUV.y);
+    vec4  shape = uShape[i];
+    vec4  look  = uLook[i];
+
+    vec2  p = uv * look.z;                     // px from the petal's center
+    float c = cos(-shape.z), s = sin(-shape.z);
+    vec2  q = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+    q.y /= max(shape.w, 0.06);                 // undo the rotateX squash
+
+    float d;
+    vec3  col;
+    float area = 1.0; // share of the box the shape covers, for the glow
+    if (uStyle == 1) {
+        float L = shape.x * 0.5, t, y, r;
+        float n = floor(look.w);
+        d       = sdLotus(q, L, n, fract(look.w) * 6.2831853 / n, t, y, r);
+        // accent at the base, pale towards the tips, a lighter midrib
+        col     = mix(uC2, uC1, smoothstep(0.08, 0.45, t));
+        col     = mix(col, uC0, smoothstep(0.35, 1.0, t) * 0.8);
+        col     = mix(col, uC0, (1.0 - smoothstep(0.0, 0.35, abs(y))) * smoothstep(0.15, 0.5, t) * 0.4);
+        // dark center with a small light dot
+        float cr = L * 0.17;
+        col      = mix(uC3, col, smoothstep(cr * 0.75, cr * 1.15, r));
+        col      = mix(uC0, col, smoothstep(cr * 0.28, cr * 0.5, r));
+        area     = 0.45;
+    } else {
+        vec2  hw = shape.xy * 0.5;
+        // inside the box and inside both corner ellipses (centered on the opposite corners)
+        d = max(sdBox(q, hw), max(sdEllipse(q - hw, shape.xy), sdEllipse(q + hw, shape.xy)));
+        // 135° gradient across the (unrotated) box, like the CSS linear-gradient
+        float t = clamp(dot(q, vec2(0.70710678)) / (0.70710678 * (shape.x + shape.y)) + 0.5, 0.0, 1.0);
+        col     = t < 0.45 ? mix(uC0, uC1, t / 0.45) : mix(uC1, uC2, (t - 0.45) / 0.55);
+    }
+
+    float aa   = max(fwidth(d), 0.35) + look.y;
+    float fill = 1.0 - smoothstep(-aa, aa, d);
+
+    // box-shadow: the whole (small) shape blurred with a gaussian. For a petal only a few px
+    // across that spreads the color out a lot, which is why it's so faint on the site: peak =
+    // erf over the petal's on-screen width and height, then a gaussian falloff outside.
+    float sw   = shape.x / (2.83 * uGlowSigma);
+    float sh   = shape.y * max(shape.w, 0.06) / (2.83 * uGlowSigma);
+    float cov  = erfApprox(sw) * erfApprox(sh) * area;
+    float od   = max(d, 0.0) / uGlowSigma;
+    float g    = uGlow * cov * exp(-0.5 * od * od);
+    float edge = 1.0 - smoothstep(look.z - 2.0, look.z, max(abs(p.x), abs(p.y)));
+    g *= edge;
+
+    // premultiplied: glow under the petal, then the petal; opacity applies to both (CSS opacity)
+    vec3  rgb   = uC2 * g * (1.0 - fill) + col * fill;
+    float alpha = g * (1.0 - fill) + fill;
+    fragColor   = vec4(rgb, alpha) * look.x;
+}
+)glsl";
