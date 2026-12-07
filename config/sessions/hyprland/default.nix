@@ -1,7 +1,7 @@
 { config, pkgs, lib, inputs, system, ... }:
 let
   # Same nixpkgs as the pinned Hyprland -> plugin is always built against the exact running version
-  hyprlandPkgs = inputs.nixpkgs-hyprland.legacyPackages.${system};
+  hyprlandPkgs = inputs.nixpkgs-hyprland.legacyPackages.${pkgs.stdenv.hostPlatform.system};
   cursortrail = hyprlandPkgs.callPackage ./plugins/cursortrail {
     inherit (hyprlandPkgs.hyprlandPlugins) mkHyprlandPlugin;
   };
@@ -28,7 +28,7 @@ wayland.windowManager.hyprland = {
     fortune
     wl-screenrec
     alsa-utils
-    (inputs.nixpkgs-swww.legacyPackages.${system}.swww)
+    (inputs.nixpkgs-swww.legacyPackages.${pkgs.stdenv.hostPlatform.system}.swww)
     networkmanager_dmenu
     wl-clipboard
     fd

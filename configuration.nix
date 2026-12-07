@@ -22,7 +22,7 @@
     wget 
     efibootmgr
     file-roller
-#    (inputs.nixpkgs-librewolf.legacyPackages.${pkgs.system}.librewolf)
+#    (inputs.nixpkgs-librewolf.legacyPackages.${pkgs.stdenv.hostPlatform.system}.librewolf)
     protontricks
     unstable.protonplus
     blender
@@ -229,7 +229,7 @@ security.wrappers.bwrap = {
 
   #Mullvad
   services.mullvad-vpn.enable = true;
-  services.mullvad-vpn.package = pkgs.mullvad-vpn;
+  services.mullvad-vpn.gui.enable = true;
 
   #GoXLR-Utility
   services.goxlr-utility.enable = true;
@@ -253,8 +253,8 @@ security.wrappers.bwrap = {
   # Hyprland
 programs.hyprland = {
   enable = true;
-  package = inputs.nixpkgs-hyprland.legacyPackages.${pkgs.system}.hyprland;
-  portalPackage = inputs.nixpkgs-hyprland.legacyPackages.${pkgs.system}.xdg-desktop-portal-hyprland;
+  package = inputs.nixpkgs-hyprland.legacyPackages.${pkgs.stdenv.hostPlatform.system}.hyprland;
+  portalPackage = inputs.nixpkgs-hyprland.legacyPackages.${pkgs.stdenv.hostPlatform.system}.xdg-desktop-portal-hyprland;
 };
   
   # XDG Portals

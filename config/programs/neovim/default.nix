@@ -1,6 +1,6 @@
 { config, pkgs, inputs, ... }:
 let
-  nvimPkgs = inputs.nixpkgs-neovim.legacyPackages.${pkgs.system};
+  nvimPkgs = inputs.nixpkgs-neovim.legacyPackages.${pkgs.stdenv.hostPlatform.system};
 in
 {
   programs.neovim = {
@@ -8,6 +8,8 @@ in
     defaultEditor = true;
     viAlias = true;
     vimAlias = true;
+    withRuby = false;
+    withPython3 = false;
     package = nvimPkgs.neovim-unwrapped;
     extraPackages = with nvimPkgs; [
       ripgrep
