@@ -92,7 +92,7 @@ hl.config({
             cursor_color        = pal.cursor,   -- ring + glow
             cursor_center_color = "rgb(ffffff)",
             cursor_gradient       = "off",   -- "off" | "radial" | "linear" | "motion"
-            cursor_gradient_color = c.secondary,   -- = Trail-Farbe am Kopf
+            cursor_gradient_color = pal.head,   -- = Trail-Farbe am Kopf
             cursor_gradient_angle = 135,        -- nur für linear
 
             -- ── sakura petals (like mahiru.dev), only over the wallpaper, behind windows/bars ──
