@@ -159,13 +159,6 @@ hl.window_rule({
     no_blur   = true,
 })
 
--- Nautilus
-hl.window_rule({
-    name    = "nautilus",
-    match   = { class = "^(org\\.gnome\\.Nautilus)$" },
-    opacity = "0.90 0.80",
-})
-
 -- Kitty: neuere Version fordert beim Start Maximize an -> würde sonst nicht tilen
 hl.window_rule({
     name           = "kitty-no-maximize",
