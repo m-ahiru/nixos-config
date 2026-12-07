@@ -73,7 +73,7 @@
     }))
     mesa-demos
     vulkan-tools
-    unstable.discord
+    discord
     losslesscut-bin
     file
     pipes 
