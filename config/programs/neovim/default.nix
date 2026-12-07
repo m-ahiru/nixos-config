@@ -50,5 +50,5 @@ plugins = with nvimPkgs.vimPlugins; [
       friendly-snippets
     ];
   };
-  programs.neovim.extraLuaConfig = builtins.readFile ./nvim/init.lua;
+  programs.neovim.initLua = builtins.readFile ./nvim/init.lua;
 }

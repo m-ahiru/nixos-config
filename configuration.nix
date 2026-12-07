@@ -95,7 +95,7 @@
     python3
     ffmpeg
     python314
-    (wrapFirefox (pkgs.firefox-unwrapped.override { pipewireSupport = true; }) {})
+    firefox
     kitty
     libreoffice-qt
     hunspell

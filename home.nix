@@ -36,6 +36,7 @@ home.packages = with pkgs; [
   '')
 ];
   home.pointerCursor = {
+    enable = true;
     gtk.enable = true;
     x11.enable = true;
     name = "Vimix-cursors";
