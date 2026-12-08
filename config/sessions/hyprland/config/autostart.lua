@@ -19,7 +19,8 @@ local startup = {
 
     "steam",
     "kitty --class ScratchpadTerm --title Scratchpad",
-    "sleep 2 && obs --startreplaybuffer --multi",
+    -- Portale erst neu starten, sonst bekommt OBS beim Autostart u. U. ein schwarzes Screencast-Bild
+    "sleep 2 && systemctl --user restart xdg-desktop-portal-hyprland xdg-desktop-portal && sleep 2 && obs --startreplaybuffer --multi",
     'bash -c "sleep 8 && setsid chromium --app=https://soundcloud.com --class Soundcloud >/dev/null 2>&1 & disown"',
     'bash -c "sleep 5 && chromium --profile-directory=Default --app=https://claude.ai & disown"',
     'bash -c "sleep 5 && chromium --profile-directory=Default --app=https://web.whatsapp.com & disown"',
