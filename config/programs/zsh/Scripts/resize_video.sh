@@ -44,6 +44,6 @@ filename_noext="${filename%.*}"
 file_output="${filedrive}/${filename_noext}-out.${fileextension}"
 
 # Run ffmpeg to adjust the bitrate
-ffmpeg -i "$file" -b:v "$video_bitrate" -maxrate:v "$video_bitrate" -bufsize:v "$bufsize" -b:a "$audio_bitrate" "$file_output"
+ffmpeg -i "$file" -b:v "$video_bitrate" -maxrate:v "$video_bitrate" -bufsize:v "$bufsize" -b:a "$audio_bitrate" "$file_output" || exit $?
 
 echo "Output file: $file_output"

@@ -315,6 +315,7 @@ services.flatpak = {
   packages = [
     "io.github.victoralvesf.aonsoku"
     "it.mijorus.gearlever"
+    "org.vinegarhq.Sober"
   ];
 
   overrides."io.github.victoralvesf.aonsoku".Environment = {

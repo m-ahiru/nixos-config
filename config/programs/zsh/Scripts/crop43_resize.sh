@@ -27,6 +27,6 @@ file_output="${filedrive}/${filename_noext}_4by3-out.${fileextension}"
 
 ffmpeg -i "$file" -vf "crop=ih*4/3:ih" \
     -b:v "$video_bitrate" -maxrate:v "$video_bitrate" -bufsize:v "$bufsize" \
-    -b:a "$audio_bitrate" "$file_output"
+    -b:a "$audio_bitrate" "$file_output" || exit $?
 
 echo "Output file: $file_output"
