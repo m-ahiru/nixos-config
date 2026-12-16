@@ -80,6 +80,8 @@
     vesktop
     cbonsai
     git
+    rojo # Roblox-Sync (Brainrot Battlegrounds)
+    nodejs
     killall
     btop  
     mpv
@@ -316,6 +318,7 @@ services.flatpak = {
     "io.github.victoralvesf.aonsoku"
     "it.mijorus.gearlever"
     "org.vinegarhq.Sober"
+    "org.vinegarhq.Vinegar" # Roblox Studio (Brainrot Battlegrounds)
   ];
 
   overrides."io.github.victoralvesf.aonsoku".Environment = {
